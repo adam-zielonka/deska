@@ -175,17 +175,35 @@ begin
   renderStatus;
 end;
 
-procedure newBest(result: LongInt);
-var newName: string;
+procedure newBest(score: LongInt);
+var newName: PlayerName;
+    pressed: char;
 begin
   textColor(15);
   gotoXY(23, 11); write(' Jesteś najlepszy, podaj swoje imię: ');
-  gotoXY(23, 12); write('       (Enter aby zatwierdzić)       ');
+  gotoXY(23, 12); write('   Maks. ', MaxNameLength, ' znaków. Enter = OK   ');
   gotoXY(24, 14); write('╔════════════════════════════════╗');
   gotoXY(24, 15); write('║                                ║');
   gotoXY(24, 16); write('╚════════════════════════════════╝');
-  gotoXY(25, 15); readLn(newName);
-  writeBestResult(newName, result);
+  gotoXY(25, 15);
+  newName := '';
+  repeat
+    pressed := readKey;
+    case pressed of
+      #0: readKey; { Discard the second byte of an extended key. }
+      #8: if length(newName) > 0 then begin
+        dec(newName[0]);
+        gotoXY(25 + length(newName), 15);
+        write(' ');
+        gotoXY(25 + length(newName), 15);
+      end;
+      ' '..#126, #128..#255: if length(newName) < MaxNameLength then begin
+        newName := newName + pressed;
+        write(pressed);
+      end;
+    end;
+  until pressed = #13;
+  writeBestResult(newName, score);
 end;
 
 function gameOver(won: boolean): boolean;
@@ -203,7 +221,7 @@ begin
   gotoXY(24, 14); write('╔════════════════════════════════╗');
   gotoXY(24, 15); write('║                                ║');
   gotoXY(24, 16); write('╚════════════════════════════════╝');
-  gotoXY(34, 15); write(result:23);
+  gotoXY(25 + MaxNameLength, 15); write(result:32 - MaxNameLength);
   gotoXY(25, 15); write(name);
   keysInit;
   while true do 
