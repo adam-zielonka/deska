@@ -1,53 +1,24 @@
 unit time;
 interface
 
-procedure timeinit;
-function timediffer: longint;
+function clockTime: LongInt;
+function elapsedSince(previous, current: LongInt): LongInt;
 
 implementation
-var
-  last: integer;
-  count, sum: longint;
+uses dos;
 
-function getTime(var time: integer): integer; assembler;
-asm
-  MOV	AH,2CH
-  INT	21H
-  MOV	AL,DL
-  LES	DI,time
-  STOSW
+{ DOS wall clock in hundredths of a second. }
+function clockTime: LongInt;
+var h, m, s, cs: word;
+begin
+  getTime(h, m, s, cs);
+  clockTime := ((LongInt(h) * 60 + m) * 60 + s) * 100 + cs;
 end;
 
-function timediffer: longint;
-var 
-  now: integer;
-  tmp: longint;
+function elapsedSince(previous, current: LongInt): LongInt;
 begin
-  if count > 10 then timediffer := sum div 10 else
-  begin
-    getTime(now);
-
-    if now < last then tmp := 100 - last + now
-    else tmp := now - last;
-
-
-    if tmp <> 0 then
-    begin
-      count := count + 1;
-      sum := sum + tmp;
-    end;
-    last := now;
-    timediffer := tmp;
-  end;
+  if current < previous then current := current + 8640000;
+  elapsedSince := current - previous;
 end;
 
-procedure timeinit;
-begin
-  getTime(last);
-  sum := 0;
-  count := 0;
-end;
-
-begin
-  timeinit;
 end.

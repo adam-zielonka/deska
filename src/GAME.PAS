@@ -4,229 +4,175 @@ interface
 procedure gameLoop;
 
 implementation
-uses crt, keys, results, time;
-type
-  CellType = record
-    value, lastValue: char;
-    color, lastColor: word;
-    action: word;
-  end;
-  BoardType = record
-    position: word;
-  end;
-  BallType = record
-    x, y: word;
-    up, left, run: boolean;
-  end;
-var 
-  screen: array[1..80, 1..25] of CellType;
-  board: BoardType;
-  ball: BallType;
-  boxes: array[1..26, 1..15] of word;
+uses crt, keys, results, time, levels;
+
+const
+  BallInterval = 12;  { hundredths of a second }
+  BoardInterval = 4;
+  BoardWidth = 11;
+var
+  boxes: array[1..BoxCols, 1..BoxRows] of word;
+  remaining, level, lives, boardX: integer;
+  ballX, ballY, dx, dy: integer;
+  running, steep, verticalStep: boolean;
   points: LongInt;
-  lives: word;
 
-procedure attach(x, y: word; _value: char; _color, _action: word);
+procedure drawAt(x, y, color: integer; value: string);
 begin
-  with screen[x, y] do
-  begin
-    value := _value;
-    color := _color;
-    action := _action;
-  end;
-end;
-
-procedure point(x, y: word; value: char; color: word);
-begin
-  attach(x, y, value, color, 0);
-end;
-
-procedure clear;
-var x, y: word;
-begin
-  for y:= 1 to 25 do
-    for x:= 1 to 80 do
-      point(x, y, ' ', 15);
-end;
-
-procedure clearR;
-var x, y: word;
-begin
-  for y:= 1 to 25 do
-    for x:= 1 to 80 do 
-      with screen[x, y] do
-      begin
-        lastValue := ' ';
-        lastColor := 0;
-      end;
-end;
-
-procedure render;
-var x, y: word;
-begin
-  for y:= 1 to 25 do
-    for x:= 1 to 80 do
-    begin
-      if ((y=25) and (x=80)) then continue;
-      with screen[x, y] do if (value <> lastValue) or (color <> lastColor) then
-      begin
-        gotoXY(x, y);
-        textColor(color);
-        write(value);
-        lastValue := value;
-        lastColor := color;
-      end;
-    end;
+  gotoXY(x, y);
+  textColor(color);
+  write(value);
 end;
 
 procedure renderGameArea;
-var i, color: word;
+var i: integer;
 begin
-  color := 8;
-  attach(1, 1, '▄', color, 100);
-  for i := 2 to 79 do attach(i, 1, '▄', color, 102);
-  attach(80, 1, '▄', color, 100);
-  for i := 2 to 23 do
-  begin
-    attach(1, i, '█', color, 101);
-    attach(80, i, '█', color, 101);
+  textColor(8);
+  gotoXY(1, 1);
+  for i := 1 to 80 do write('▄');
+  for i := 2 to 23 do begin
+    drawAt(1, i, 8, '█');
+    drawAt(80, i, 8, '█');
   end;
-  attach(1, 24, '▀', color, 100);
-  for i := 2 to 79 do attach(i, 24, '▀', color, 103);
-  attach(80, 24, '▀', color, 100);
+  gotoXY(1, 24);
+  for i := 1 to 80 do write('▀');
 end;
 
-procedure renderBox(x, y, color: word);
+procedure renderStatus;
 begin
-  attach(x + 0, y, '▓', color, 300);
-  attach(x + 1, y, '▓', color, 300);
-  attach(x + 2, y, '▓', color, 300);
+  gotoXY(1, 25); textColor(4); write(' ♥ x ', lives);
+  gotoXY(11, 25); textColor(15);
+  write('Poziom ', level, '/', LevelCount, '  ', LevelName[level]);
+  gotoXY(44, 25);
+  if running or (lives = 0) then write('                ')
+  else write('Spacja - start');
+  gotoXY(61, 25); write(points:19);
 end;
 
-procedure renderBoxB(x, y, color: word);
+procedure renderBox(col, row: integer);
+var value: string[3];
 begin
-  attach(x + 0, y, '▒', color, 300);
-  attach(x + 1, y, '▒', color, 300);
-  attach(x + 2, y, '▒', color, 300);
+  if boxes[col, row] = 0 then value := '   '
+  else if odd(col + row) then value := '▒▒▒'
+  else value := '▓▓▓';
+  drawAt(col * 3 - 1, row + 1, boxes[col, row], value);
 end;
 
-procedure renderBoard(position: word);
-var i, size: word;
+procedure dockBall;
 begin
-  size := 10;
-  for i := 0 to size do
-    attach(position + i, 23, '▀', 6, 102);
-  screen[position + size + 1, 23].action := 102;
-  screen[position - 1, 23].action := 102;
+  running := false;
+  steep := false;
+  verticalStep := false;
+  ballX := boardX + BoardWidth div 2;
+  ballY := 22;
+  dx := -1;
+  dy := -1;
 end;
 
-procedure setBoard(position: integer);
-var size, newPosition: word;
-begin 
-  size := 10;
-  board.position := board.position + position;
-  if board.position < 2 then board.position := 2;
-  if board.position + size > 79 then board.position := 79 - size;
-
-  if not ball.run then
-  begin
-    ball.x := board.position + (size div 2);
-    ball.y := 22;
-  end;
-end;
-
-procedure touchBox(x, y: word);
+procedure renderBoard;
 begin
-  points := points + 10;
-  boxes[(x + 1) div 3, y - 1] := 0;
-end;
-
-procedure calcBall;
-var x, y: word;
-begin
-  if not ball.run then exit;
-
-  if ball.up then y := ball.y - 1 else y := ball.y + 1;
-  if ball.left then x := ball.x - 1 else x := ball.x + 1;
-
-  if (screen[x - 1][y].action <> 0) or (screen[x + 1][y].action <> 0) then ball.left := not ball.left;
-  if (screen[x][y - 1].action <> 0) or (screen[x][y + 1].action <> 0) then ball.up := not ball.up; 
-
-  if (screen[x - 1][y].action = 300) then touchBox(x - 1, y);
-  if (screen[x + 1][y].action = 300) then touchBox(x + 1, y);
-  if (screen[x][y - 1].action = 300) then touchBox(x, y - 1);
-  if (screen[x][y + 1].action = 300) then touchBox(x, y + 1);
-  if (screen[x][y + 1].action = 103) then 
-    begin 
-      ball.run := false;
-      lives := lives - 1;
-    end;
-  if (screen[x][y + 1].action = 102) then points := points + 1;
-
-  ball.x := x;
-  ball.y := y;
-  if not ball.run then setBoard(0);
+  drawAt(boardX, 23, 6, '▀▀▀▀▀▀▀▀▀▀▀');
 end;
 
 procedure renderBall;
 begin
-  point(ball.x, ball.y, '☺', 14);
+  drawAt(ballX, ballY, 14, '☺');
 end;
 
-procedure setupBall;
+procedure moveBoard(direction: integer);
+var next: integer;
 begin
-  ball.x := 40;
-  ball.y := 22;
-  ball.up := true;
-  ball.left := true;
-  ball.run := false;
+  next := boardX + direction;
+  if (next < 2) or (next + BoardWidth > 80) then exit;
+  drawAt(boardX, 23, 0, '           ');
+  boardX := next;
+  renderBoard;
+  if not running then begin
+    drawAt(ballX, ballY, 0, ' ');
+    dockBall;
+    renderBall;
+  end;
+end;
+
+function hitBox(x, y: integer): boolean;
+var col, row: integer;
+begin
+  hitBox := false;
+  if (x < 2) or (x > 79) or (y < 2) or (y > BoxRows + 1) then exit;
+  col := (x + 1) div 3;
+  row := y - 1;
+  if boxes[col, row] = 0 then exit;
+  boxes[col, row] := 0;
+  dec(remaining);
+  inc(points, 10);
+  renderBox(col, row);
+  hitBox := true;
+end;
+
+procedure stepBall;
+var x, y: integer;
+    blockedX, blockedY: boolean;
+begin
+  drawAt(ballX, ballY, 0, ' ');
+  x := ballX;
+  if not verticalStep then inc(x, dx);
+  verticalStep := steep and not verticalStep;
+  y := ballY + dy;
+  blockedX := (x < 2) or (x > 79);
+  if blockedX then x := ballX;
+
+  if y = 23 then begin
+    if (x < boardX) or (x >= boardX + BoardWidth) then begin
+      dec(lives);
+      dockBall;
+      renderBall;
+      exit;
+    end;
+    inc(points);
+    if blockedX then dx := -dx;
+    { Edges aim left or right. The centre gives a steeper return. }
+    steep := (x >= boardX + 4) and (x < boardX + BoardWidth - 4);
+    verticalStep := steep;
+    if x < boardX + 4 then dx := -1
+    else if x >= boardX + BoardWidth - 4 then dx := 1;
+    ballX := x;
+    dy := -1;
+  end else begin
+    blockedY := y < 2;
+    if not blockedX then blockedX := hitBox(x, ballY);
+    if not blockedY then blockedY := hitBox(ballX, y);
+    if not (blockedX or blockedY) then
+      blockedY := hitBox(x, y);
+    if blockedX then dx := -dx else ballX := x;
+    if blockedY then dy := -dy else ballY := y;
+  end;
+  renderBall;
 end;
 
 procedure setupBoxes;
-var x, y: word;
+var x, y: integer;
 begin
-  for y:= 1 to 15 do
-    for x:= 1 to 26 do
-      if x mod 1 = 0 then boxes[x, y] := 1 + ((y - 1) div 3) + ((x - 1) div 3) else boxes[x, y] := 0;
+  remaining := 0;
+  for y := 1 to BoxRows do
+    for x := 1 to BoxCols do begin
+      boxes[x, y] := boxColor(level, x, y);
+      if boxes[x, y] <> 0 then inc(remaining);
+    end;
 end;
 
-procedure renderBoxes;
-var x, y: word;
-begin
-  for y:= 1 to 15 do
-    for x:= 1 to 26 do
-      if boxes[x, y] <> 0 then
-        if (x + y) mod 2 = 0 then renderBox(-1 + (x * 3), 1 + y, boxes[x, y])
-        else renderBoxB(-1 + (x * 3), 1 + y, boxes[x, y]);
-end;
-
-procedure setup;
+procedure startRound;
+var x, y: integer;
 begin
   clrScr;
-  clearR;
-  points := 0;
-  lives := 3;
-  board.position := 35;
-  setupBall;
-  setupBoxes;
-  timeinit;
-end;
-
-procedure nextSetup;
-begin
-  clearR;
-  points := 0;
-  lives := 3;
-end;
-
-procedure renderLives;
-begin
-  gotoXY(1, 25); textColor(4); write(' ♥ x ', lives); 
-end;
-
-procedure renderPoints;
-begin
-  gotoXY(40, 25); textColor(15); write(points:40); 
+  renderGameArea;
+  for y := 1 to BoxRows do
+    for x := 1 to BoxCols do
+      if boxes[x, y] <> 0 then renderBox(x, y);
+  boardX := 35;
+  dockBall;
+  renderBoard;
+  renderBall;
+  renderStatus;
 end;
 
 procedure newBest(result: LongInt);
@@ -242,13 +188,17 @@ begin
   writeBestResult(newName, result);
 end;
 
-function gameOver: boolean;
+function gameOver(won: boolean): boolean;
 begin
-  renderLives;
+  renderStatus;
   readBestResult;
   if result < points then newBest(points);
   textColor(15);
-  gotoXY(23, 11); write('   Kontynuuj? [Spacja]  Nie? [Esc]   ');
+  gotoXY(23, 10);
+  if won then write(' Brawo! Wszystkie poziomy ukończone! ');
+  gotoXY(23, 11);
+  if won then write(' Nowa gra? [Spacja]     Menu? [Esc]  ')
+  else write('   Kontynuuj? [Spacja]  Menu? [Esc]  ');
   gotoXY(23, 12); write('                                     ');
   gotoXY(24, 14); write('╔════════════════════════════════╗');
   gotoXY(24, 15); write('║                                ║');
@@ -266,41 +216,57 @@ begin
 end;
 
 procedure mainLoop;
-var 
-  i: word;
-  time: longint;
-  timemax: longint;
+var previous, now, elapsed, ballTime, boardTime: LongInt;
+    previousPoints: LongInt;
+    direction, lastDirection: integer;
+    launch, launchHeld: boolean;
 begin
-  time := 0;
-  timemax := 5;
+  startRound;
   keysInit;
-  while not key[KEY_ESC] do 
-  begin
-    keysClear;
-    timemax := timediffer;
-    if timemax = 0 then timemax := 5;
-    time := time + 1;
-    if time mod timemax = 0 then calcBall;
-    if lives = 0 then break;
-
-    clear;
-    renderGameArea;
-    renderBoxes;
-    renderBoard(board.position);
-    renderBall;
-    render;
-    renderLives;
-    renderPoints;
-    
-    if key[KEY_ESC] then break;
-    if key[KEY_LEFT] then setBoard(-1);
-    if key[KEY_RIGHT] then setBoard(+1);
-    if key[KEY_SPACE] or key[KEY_ENTER] then ball.run := true;
-    if key[KEY_P] then
-    begin
-      gotoXY(37, 25); textColor(15); write('Pauza!'); 
+  previous := clockTime;
+  ballTime := 0;
+  boardTime := 0;
+  lastDirection := 0;
+  launchHeld := false;
+  while (lives > 0) and (remaining > 0) and not key[KEY_ESC] do begin
+    if key[KEY_P] then begin
+      drawAt(44, 25, 15, 'Pauza!          ');
       waitFor(KEY_P);
-      gotoXY(37, 25); textColor(15); write('      '); 
+      renderStatus;
+      previous := clockTime;
+    end;
+    now := clockTime;
+    elapsed := elapsedSince(previous, now);
+    previous := now;
+    { Do not replay a long emulator stall as a burst of moves. }
+    if elapsed > 2 * BallInterval then elapsed := 2 * BallInterval;
+
+    direction := ord(key[KEY_RIGHT]) - ord(key[KEY_LEFT]);
+    if direction <> lastDirection then boardTime := BoardInterval
+    else inc(boardTime, elapsed);
+    if direction <> 0 then
+      while boardTime >= BoardInterval do begin
+        moveBoard(direction);
+        dec(boardTime, BoardInterval);
+      end
+    else boardTime := 0;
+    lastDirection := direction;
+
+    launch := key[KEY_SPACE] or key[KEY_ENTER];
+    if running then inc(ballTime, elapsed)
+    else begin
+      ballTime := 0;
+      if launch and not launchHeld then begin
+        running := true;
+        renderStatus;
+      end;
+    end;
+    launchHeld := launch;
+    while running and (remaining > 0) and (ballTime >= BallInterval) do begin
+      dec(ballTime, BallInterval);
+      previousPoints := points;
+      stepBall;
+      if (previousPoints <> points) or not running then renderStatus;
     end;
   end;
   keysClear;
@@ -308,13 +274,28 @@ begin
 end;
 
 procedure gameLoop;
+var won: boolean;
 begin
-  setup;
-  while true do
-  begin
+  level := 1;
+  setupBoxes;
+  points := 0;
+  lives := 3;
+  repeat
     mainLoop;
-    if gameOver then break else nextSetup;
-  end;
+    won := (remaining = 0) and (level = LevelCount);
+    if (remaining = 0) and not won then begin
+      inc(level);
+      setupBoxes;
+    end else begin
+      if gameOver(won) then exit;
+      if won then begin
+        level := 1;
+        setupBoxes;
+      end;
+      points := 0;
+      lives := 3;
+    end;
+  until false;
 end;
 
 end.
