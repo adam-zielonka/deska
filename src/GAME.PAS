@@ -229,6 +229,7 @@ begin
     keysClear;
     if key[KEY_ESC] then begin gameOver := true; break end;
     if key[KEY_SPACE] or key[KEY_ENTER] then begin gameOver := false; break end;
+    waitForInterrupt;
   end;
   keysEnd;
 end;
@@ -286,6 +287,8 @@ begin
       stepBall;
       if (previousPoints <> points) or not running then renderStatus;
     end;
+    if (lives > 0) and (remaining > 0) and not key[KEY_ESC] then
+      waitForInterrupt;
   end;
   keysClear;
   keysEnd;

@@ -24,7 +24,7 @@ procedure keysClear;
 procedure waitFor(keyCode: byte);
 
 implementation
-uses dos;
+uses dos, time;
 
 var 
   oldInterrupt09: pointer;
@@ -92,8 +92,8 @@ end;
 
 procedure waitFor(keyCode: byte);
 begin
-  while key[keyCode] do begin end;
-  while not key[keyCode] do begin end;
+  while key[keyCode] do waitForInterrupt;
+  while not key[keyCode] do waitForInterrupt;
   key[keyCode] := false;
 end;
 

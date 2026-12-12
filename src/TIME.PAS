@@ -3,6 +3,7 @@ interface
 
 function clockTime: LongInt;
 function elapsedSince(previous, current: LongInt): LongInt;
+procedure waitForInterrupt;
 
 implementation
 uses dos;
@@ -19,6 +20,12 @@ function elapsedSince(previous, current: LongInt): LongInt;
 begin
   if current < previous then current := current + 8640000;
   elapsedSince := current - previous;
+end;
+
+{ Yield the DOS CPU until the next timer or keyboard interrupt. }
+procedure waitForInterrupt; assembler;
+asm
+  hlt
 end;
 
 end.
